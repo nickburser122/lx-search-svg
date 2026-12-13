@@ -1,57 +1,19 @@
-const CACHE_NAME = 'lx-search-v2-cache-1';
-const APP_SHELL = [
-  './lx-search-v2.html',
-  './manifest.json',
-  './icon-192.png',
-  './icon-512.png',
-  'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap',
-  'https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js'
-];
-
-self.addEventListener('install', (event) => {
-  self.skipWaiting();
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return Promise.all(
-        APP_SHELL.map((url) =>
-          fetch(url, { mode: url.startsWith('http') ? 'cors' : 'same-origin' })
-            .then((response) => {
-              if (response && (response.ok || response.type === 'opaque')) {
-                return cache.put(url, response);
-              }
-              return null;
-            })
-            .catch(() => null)
-        )
-      );
-    })
-  );
+const CACHE = 'lx-search-v5-dawn-1';
+const SHELL = ['css/dawn.css','index.html','js/search-engine.js','js/data-store.js','js/v3-ui.js','js/studio.js','vendor/fuse.min.mjs','css/polish.css','css/v3.css','css/studio.css','inter.woff2','manifest.json','favicon.svg','icon-spring.jpg','icon-192.png','icon-512.png'];
+const base = self.registration.scope;
+const urls = new Set(SHELL.map(path => new URL(path, base).href));
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
 });
-
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((names) =>
-      Promise.all(names.filter((n) => n !== CACHE_NAME).map((n) => caches.delete(n)))
-    ).then(() => self.clients.claim())
-  );
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('lx-search-') && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim()));
 });
-
-self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-
-  event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const networkFetch = fetch(event.request)
-        .then((response) => {
-          if (response && (response.ok || response.type === 'opaque')) {
-            const responseClone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseClone));
-          }
-          return response;
-        })
-        .catch(() => cached);
-
-      return cached || networkFetch;
-    })
-  );
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  url.search = '';
+  if (url.href === base) url.pathname += 'index.html';
+  if (!urls.has(url.href)) return;
+  event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(url.href)) || fetch(request)));
 });
