@@ -1,5 +1,5 @@
-const CACHE = 'lx-search-v5-dawn-1';
-const SHELL = ['css/dawn.css','index.html','js/search-engine.js','js/data-store.js','js/v3-ui.js','js/studio.js','vendor/fuse.min.mjs','css/polish.css','css/v3.css','css/studio.css','inter.woff2','manifest.json','favicon.svg','icon-spring.jpg','icon-192.png','icon-512.png'];
+const CACHE = 'lx-search-v4.5-silk-r1';
+const SHELL = ['favicon.svg','favicon-dark.svg','images/google.jpg','images/bing.jpg','images/ddg.jpg','images/brave.jpg','images/startpage.jpg','images/kagi.jpg','js/silk.js','css/silk.css','images/spring.svg','css/dawn.css','index.html','js/search-engine.js','js/data-store.js','js/v3-ui.js','js/studio.js','vendor/fuse.min.mjs','css/polish.css','css/v3.css','css/studio.css','inter.woff2','manifest.json','images/icon-spring.jpg','images/icon.jpg','css/stream.css','css/results.css','js/stream.js'];
 const base = self.registration.scope;
 const urls = new Set(SHELL.map(path => new URL(path, base).href));
 self.addEventListener('install', event => {

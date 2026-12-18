@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <linearGradient id="r"><stop stop-color="#eee4ff"/><stop offset=".55" stop-color="#ccbaff"/><stop offset="1" stop-color="#a88aff"/></linearGradient>
+  <g fill="none" stroke-width="10" stroke-linecap="round">
+    <path stroke="#8162dc" d="M51 15 13 26M51 34 13 45M51 53 33 59"/>
+    <path stroke="url(#r)" d="M13 7 51 15M13 26 51 34M13 45 51 53"/>
+  </g>
+</svg>

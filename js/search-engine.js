@@ -15,10 +15,17 @@
   const ARABIC_FOLD = { 'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ة': 'ه', 'ى': 'ي', 'ؤ': 'و', 'ئ': 'ي' };
   const LEX = /\d+(?:[.,٫]\d+)?|[.,٫]\d+|[\p{L}][\p{L}\p{M}ـ]*|[%٪]/gu;
   const units = new Map(Object.entries({μg:'mcg', 'µg':'mcg',ug:'mcg',micrograms:'mcg',microgram:'mcg',milligrams:'mg',milligram:'mg',milliliters:'ml',milliliter:'ml',gm:'g',grams:'g',gram:'g',units:'unit','%':'pct','٪':'pct',percent:'pct','مجم':'mg','ملغ':'mg','مل':'ml','ميكروجرام':'mcg'}));
-  // Identical lexing on both sides. Keep original UTF-16 spans for highlights.
+  for(const [key, variants] of Object.entries({
+    ml:['millilitre','millilitres','mls','مللي','ملليلتر'], mg:['mgs','مغ','مليجرام'],
+    mcg:['mcgs','microgramme','microgrammes','ميكروغرام'], g:['gramme','grammes','gms','جم','جرام'],
+    l:['litre','litres','liter','liters','لتر'], iu:['internationalunit','internationalunits'],
+    unit:['وحده','وحدات'], mmol:['millimole','millimoles'], meq:['milliequivalent','milliequivalents']
+  })) for(const variant of variants) units.set(variant,key);
+  const ratioGap = /^\s*(?:[/⁄∕]|per|لكل)\s*$/u;
   function lex(text, indexMode=false) {
     const result=[];
-    let last;
+    let last, strength, strengthIndex;
+    text=text.replace(/\bi\.u\b\.?/g,s=>'iu'.padEnd(s.length)).replace(/\binternational\s+units?\b/g,s=>'iu'.padEnd(s.length));
     for(const m of text.matchAll(LEX)) {
       const raw=m[0], start=m.index, end=start+raw.length;
       const numeric=/[0-9.,٫]/.test(raw[0]);
@@ -26,13 +33,22 @@
       if(!key) continue;
       key=units.get(key)||key;
       const token={key,start,end,numeric};
-      if(last?.numeric && UNIT_WORDS.has(key) && /^[\s-]*$/.test(text.slice(last.end,start))) {
-        const pair={key:last.key+key,start:last.start,end,numeric:true};
-        if(!indexMode)result.pop();
-        result.push(pair);
-        if(!indexMode){last=token;continue;}
+      const paired = last?.numeric && UNIT_WORDS.has(key) && /^[\s\p{Pd}\u200b\u200e\u200f]*$/u.test(text.slice(last.end,start));
+      const term = paired ? {key:last.key+key,start:last.start,end,numeric:true} : token;
+      if(paired && !indexMode) result.pop();
+      if(indexMode && Object.hasOwn(ALIASES,key)) result.push({...token,key:ALIASES[key]});
+      if(strength && UNIT_WORDS.has(key) && ratioGap.test(text.slice(strength.end,term.start))){
+        if(!indexMode) result.length=strengthIndex;
+        result.push({key:strength.key+'/'+term.key,start:strength.start,end,numeric:true});
+        if(indexMode) result.push(term);
+        strength=null;
+      } else {
+        result.push(term);
+        if(paired) { strength=term; strengthIndex=result.length-1; }
+        else if(!numeric && !['per','لكل'].includes(key)) strength=null;
       }
-      result.push(token); last=token;
+      if(indexMode && paired) result.push(token);
+      last=token;
     }
     return result;
   }
@@ -57,6 +73,7 @@
     return r;
   }
   function fold(str) {
+    if (!/[^\x00-\x7f]/.test(str)) return str.toLowerCase();
     let out = '';
     for (let i = 0; i < str.length; i++) {
       const c = str.charCodeAt(i);
@@ -108,24 +125,32 @@
     return lo;
   }
 
-  function buildIndex(dataset) {
-    const vocab = new Map();
+  function* buildIndex(dataset) {
+    const vocab = new Map(), repeated = new Map();
     const names = new Array(dataset.length);
     const add = (w, i, f, s, length) => { let p = vocab.get(w); if (!p) { p = []; vocab.set(w, p); } p.push(i, f, s, length); };
     for (let i = 0; i < dataset.length; i++) {
       const item = dataset[i];
       for (let f = 0; f < FIELDS.length; f++) {
         const raw = item[FIELDS[f]];
-        if (raw === null || raw === undefined || raw === '') continue;
-        const text = fold(String(raw));
-        if (f === 0) names[i] = text;
-        for (const {key,start,end} of lex(text,true)) add(key,i,f,start,end-start);
+        if (raw === null || raw === undefined || raw === '' || raw === '---') continue;
+        let tokens = f ? repeated.get(raw) : null;
+        if (!tokens) {
+          const text = fold(String(raw));
+          if (!f) names[i] = text;
+          tokens = lex(text,true);
+          if (f && repeated.size < 2048) repeated.set(raw,tokens);
+        }
+        for (const {key,start,end} of tokens) add(key,i,f,start,end-start);
       }
       if (names[i] === undefined) names[i] = '';
+      if ((i & 31) === 31) yield;
     }
     const words = Array.from(vocab.keys()).sort();
     const skeletons = new Map();
+    let count = 0;
     for (const w of words) {
+      if (++count % 256 === 0) yield;
       if (w.length < 4 || !LETTERS_RE.test(w)) continue;
       const k = skeleton(w);
       let list = skeletons.get(k);
@@ -140,13 +165,24 @@
   }
 
   const indexes = new WeakMap();
-  function getIndex(dataset) {
-    let ix = indexes.get(dataset);
-    if (!ix || ix.size !== dataset.length || ix.first !== dataset[0]) {
-      ix = buildIndex(dataset);
-      indexes.set(dataset, ix);
+  const pending = new WeakMap();
+  function getIndex(dataset, deadline = Infinity) {
+    const ix = indexes.get(dataset);
+    if (ix && ix.size === dataset.length && ix.first === dataset[0]) return ix;
+    let task = pending.get(dataset);
+    if (!task || task.size !== dataset.length || task.first !== dataset[0]) {
+      task = { size:dataset.length, first:dataset[0], iterator:buildIndex(dataset) };
+      pending.set(dataset,task);
     }
-    return ix;
+    do {
+      const step = task.iterator.next();
+      if (step.done) {
+        indexes.set(dataset,step.value);
+        pending.delete(dataset);
+        return step.value;
+      }
+    } while (deadline === Infinity || performance.now() < deadline);
+    return null;
   }
 
   function remember(cache, key, value, limit) {
@@ -265,7 +301,6 @@
     const terms = parseQuery(query);
     if (!terms.length || terms.length > 32) return [];
     const req = [];
-    // Reject nonexistent strengths before expensive spelling work.
     for (const {text} of terms) if (HAS_DIGIT.test(text) && !ix.vocab.has(text)) return [];
     for (const {text} of terms) req.push({ hits:collect(ix,text), len:text.length });
     req.sort((a, b) => a.hits.size - b.hits.size);
@@ -337,20 +372,21 @@
 
   if (typeof global.addEventListener === 'function') {
     global.addEventListener('load', () => {
-      const idle = global.requestIdleCallback || ((fn) => setTimeout(fn, 200));
+      const idle = global.requestIdleCallback || (fn => setTimeout(fn, 24));
       const queue = [() => allDatasetNormalized, () => paidData, () => freeData];
-      function next() {
-        const read = queue.shift();
+      function next(slot) {
         try {
-          const rows = read();
-          if (rows?.length) getIndex(rows);
+          const rows = queue[0]();
+          const end = performance.now() + Math.min(5, slot?.timeRemaining() ?? 5);
+          if (rows?.length && !getIndex(rows,end)) return idle(next);
         } catch {}
+        queue.shift();
         if (queue.length) idle(next);
       }
       idle(next);
     });
   }
 
-  global.LxSearch = { version: '3.0', hasNumber, tokenSearch, getIndex, fold, skeleton, warm };
+  global.LxSearch = { version: '4.3', hasNumber, tokenSearch, getIndex, fold, skeleton, warm };
   global.tokenSearch = tokenSearch;
 })(typeof window !== 'undefined' ? window : globalThis);
