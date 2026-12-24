@@ -17,7 +17,3 @@ Try `index.html?q=celebrex` or `index.html?avail=free&sort=name-asc&density=tabl
 `index.html` contains the source data and core app. `js/search-engine.js` handles ranking, numeric-unit matching and indexing with local Fuse.js. Browser localStorage keys: `lxDataV3`, `pinnedItems`, `searchHistory`, `theme`, `lxSortMode`, `lxDensityMode`, `panelDockSides`, `preferredSearchEngine`. Storage is per browser profile and origin.
 
 Refresh checks optional `data/formulary.json`, not published upstream or included here. For updates supply a reviewed file with `version`, `updated`, `paid` and `free` arrays, each row containing `name` and stable IDs to preserve pins. See `js/data-store.js` for fields. Without it the built-in data remains available.
-
-## Before release
-
-Verify mobile keyboards and screen readers, safe areas, dark mode, offline installation, deep links, search accuracy and performance on target devices. Only static dependency checks were made for this revision. App license: LICENSE. Inter: inter-license.txt. Fuse.js: Apache-2.0.
